@@ -23,7 +23,7 @@
       <a class="brand" href="#top">PIC18F4520 HAL</a>
       <a href="#config">pic18f4520_config.h</a>
       <div class="bar-actions">
-        <a href="../lib/pic18f4520_hal.h">pic18f4520_hal.h</a>
+        <a href="lib/pic18f4520_hal.h">pic18f4520_hal.h</a>
         <button id="open-find" type="button" aria-controls="page-find" aria-expanded="false" hidden>搜尋 <kbd>/</kbd></button>
         <button id="open-shortcuts" type="button" aria-haspopup="dialog" hidden>快捷鍵</button>
       </div>
@@ -159,7 +159,7 @@ void main(void) {
 #pragma config CCP2MX = PORTC
 
 #endif</code></pre>
-        <p><a href="../lib/pic18f4520_config.h" download>下載 pic18f4520_config.h</a></p>
+        <p><a href="lib/pic18f4520_config.h" download>下載 pic18f4520_config.h</a></p>
 
         <h3 id="makefile" lang="en"><a class="heading-link" href="#makefile">Build / Flash / Monitor</a></h3>
         <p>在儲存庫根目錄執行 <code>make new</code>（需要 Python 3.9 以上），輸入專案目錄並逐層確認建立。產生的 <code>main.c</code> 和 <code>makefile</code> 會依目錄深度設定 <code>lib/</code> 的路徑。</p>
@@ -424,7 +424,7 @@ esac
 
       <section>
         <h2 id="api" lang="en"><a class="heading-link" href="#api">API Reference</a></h2>
-        <p>這份應用程式介面（Application Programming Interface，API）參考表列出 HAL 函式的參數、回傳值與使用限制。需要直接操控腳位時用數位輸出入（General-Purpose Input/Output，GPIO）。讀取電壓用類比數位轉換器（Analog-to-Digital Converter，ADC）。要輸出有固定週期的脈波，用脈波寬度調變（Pulse-Width Modulation，PWM）。<a href="../lib/pic18f4520_hal.h">查看標頭檔的文件註解</a></p>
+        <p>這份應用程式介面（Application Programming Interface，API）參考表列出 HAL 函式的參數、回傳值與使用限制。需要直接操控腳位時用數位輸出入（General-Purpose Input/Output，GPIO）。讀取電壓用類比數位轉換器（Analog-to-Digital Converter，ADC）。要輸出有固定週期的脈波，用脈波寬度調變（Pulse-Width Modulation，PWM）。<a href="lib/pic18f4520_hal.h">查看標頭檔的文件註解</a></p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="HAL 函式表">
           <table class="api">
             <thead><tr><th scope="col">函式</th><th scope="col">參數、結果與限制</th></tr></thead>
@@ -763,7 +763,7 @@ void main(void) {
       <section>
         <h2 id="sources" lang="en"><a class="heading-link" href="#sources">References</a></h2>
         <ul>
-          <li><a href="../lib/pic18f4520_hal.h">pic18f4520_hal.h</a> 定義函式庫的介面，<a href="#config">pic18f4520_config.h</a> 定義晶片的啟動設定。</li>
+          <li><a href="lib/pic18f4520_hal.h">pic18f4520_hal.h</a> 定義函式庫的介面，<a href="#config">pic18f4520_config.h</a> 定義晶片的啟動設定。</li>
           <li><a href="https://ww1.microchip.com/downloads/en/devicedoc/39631e.pdf">Microchip PIC18F4520 資料表（DS39631E）</a>。第 9 章是中斷，第 11～14 章是計時器，第 15～16 章是捕捉、比較與 PWM，第 18 章是 EUSART，第 19 章是 ADC。</li>
           <li><a href="https://www.microchip.com/content/dam/mchp/documents/OTH/ProductDocuments/UserGuides/51795B.pdf">Microchip PICkit 3 使用手冊（DS51795B）</a>。圖 1-2 是接頭排列，第 2.4 節是目標板接線。</li>
           <li><a href="https://onlinedocs.microchip.com/oxy/GUID-BB433107-FD4E-4D28-BB58-9D4A58955B1A-en-US-9/GUID-2AC0BB59-9083-4213-A961-F40BE6B91AF6.html">MPLAB XC8 中斷函式說明</a>。查閱 <code>__interrupt()</code> 和中斷入口。</li>
