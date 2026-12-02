@@ -456,7 +456,7 @@ esac
               <tr><th scope="row"><code>analogRead(pin, &amp;raw)</code><br><code>analogMillivolts(raw, vref_mv)</code></th><td>等待轉換完成並寫入 0～1023 的讀值。腳位沒啟用或指標為空時回傳 <code>false</code>。用 <code>analogMillivolts()</code> 按提供的參考電壓換算成毫伏。</td></tr>
               <tr><th scope="row"><code>pwmBegin(pin, frequency_hz)</code></th><td>啟用 <code>PIN_RC2</code> 或 <code>PIN_RC1</code> 的脈波輸出。頻率無法設定、會改變另一個已啟用輸出的週期，或 Timer2 中斷已啟用時回傳 <code>false</code>。</td></tr>
               <tr><th scope="row"><code>pwmWriteDuty(pin, duty_0_to_1023)</code><br><code>pwmWriteMicros(pin, high_us)</code></th><td>以 0～1023 的比例值或以微秒設定脈波高電平時間。兩者都要先啟用輸出。比例值超出範圍時回傳 <code>false</code>，時間值超出硬體範圍時會截到可寫上限。</td></tr>
-              <tr><th scope="row"><code>servoAttach(&amp;servo, pin, min_angle, max_angle, min_us, max_us)</code><br><code>servoWrite(&amp;servo, angle)</code></th><td>以約 20 毫秒的間隔送出控制脈波，初始目標為 <code>min_angle</code>。<code>servoWrite()</code> 將目標角度限制在設定範圍，再換算成脈寬。校正範圍無效或無法啟用脈波輸出時，<code>servoAttach()</code> 回傳 <code>false</code>。<a href="#pwm">脈寬與校正</a></td></tr>
+              <tr><th scope="row"><code>servoAttach(&amp;servo, pin, min_angle, max_angle, min_us, max_us)</code><br><code>servoWrite(&amp;servo, angle)</code></th><td><code>servoAttach()</code> 設定 50 Hz 和脈寬範圍。用 <code>servoWrite()</code> 送出第一個目標角度，再讀取 <code>servo.angle</code>。目標角度會限制在設定範圍，再換算成脈寬。校正範圍無效或無法啟用脈波輸出時，<code>servoAttach()</code> 回傳 <code>false</code>。<a href="#pwm">脈寬與校正</a></td></tr>
               <tr><th scope="row"><code>uartBegin(baud)</code><br><code>uartWrite(byte)</code><br><code>uartPrint(text)</code><br><code>uartRead(&amp;byte)</code></th><td>設定速率、送單一位元組、送字串、嘗試讀一個位元組。速率無法設定時，<code>uartBegin()</code> 回傳 <code>false</code>。<code>uartRead()</code> 有讀到資料才回傳 <code>true</code>。XC8 的 <code>printf()</code> 經由 <code>putch()</code> 將字元送到序列埠。<a href="#uart">序列通訊範例</a></td></tr>
               <tr><th scope="row"><code>pinAttachInterrupt(pin, edge, priority)</code><br><code>pinInterruptFired(pin)</code></th><td>設定 <code>RB0</code>、<code>RB1</code>、<code>RB2</code> 的外部中斷。<code>RB0</code> 固定為高優先權。<code>edge</code> 為 <code>FALLING</code> 或 <code>RISING</code>。<code>pinInterruptFired()</code> 檢查並清除該腳位的旗標。</td></tr>
               <tr><th scope="row"><code>uartAttachInterrupt(priority)</code></th><td>啟用接收中斷。先呼叫成功的 <code>uartBegin()</code>，在對應的中斷函式呼叫 <code>uartRead()</code>。</td></tr>
@@ -515,7 +515,7 @@ pwmWriteDuty(PIN_RC2, 512);</code></pre>
             </tbody>
           </table>
         </div>
-        <p>函式庫在兩端脈寬之間等比例換算。各顆馬達的行程可能不同，使用前請核對型號與脈寬範圍。馬達用獨立電源供應，並與晶片共地。</p>
+        <p>函式庫在兩端脈寬之間等比例換算。各顆馬達的行程可能不同，使用前請核對型號與脈寬範圍。馬達用獨立電源供應，並與晶片共地。這個範例第一次呼叫 <code>servoWrite()</code> 時，才送出 0° 的控制脈波。</p>
         <pre><code class="language-c">Servo servo;
 
 servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
@@ -1082,6 +1082,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
+    servoWrite(&amp;servo, -90);
 
     while(1) {
         if (buttonReleased(&amp;button)) {
@@ -1110,6 +1111,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
+    servoWrite(&amp;servo, -90);
     uint16_t last = timerNow();
 
     while(1) {
@@ -1147,6 +1149,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
+    servoWrite(&amp;servo, -90);
     uint16_t last = timerNow();
 
     while(1) {
@@ -1229,7 +1232,7 @@ void main(void) {
 }</code></pre>
         </details>
         <h4 id="lab9-hard" lang="en"><a class="heading-link" href="#lab9-hard">Select a Servo Angle from Three Ranges (Hard)</a></h4>
-        <p>三顆 LED 從左到右接 RA1～RA3，按鈕接 RB0，伺服訊號接 RC2。旋鈕決定亮哪顆燈。按下時才更新角度，之後維持在 0°、90° 或 180°。</p>
+        <p>三顆 LED 從左到右接 RA1～RA3，按鈕接 RB0，伺服訊號接 RC2。開機時設定為 0°。旋鈕決定亮哪顆燈，每次按下時依旋鈕位置切換到 0°、90° 或 180°。</p>
         <details class="example-code">
           <summary>完整 C 程式</summary>
           <pre><code class="language-c">#include "../../lib/pic18f4520_config.h"
@@ -1247,6 +1250,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     servoAttach(&amp;servo, PIN_RC2, 0, 180, 500, 2400);
+    servoWrite(&amp;servo, 0);
 
     while(1) {
         uint16_t raw;

@@ -418,7 +418,7 @@ static inline bool pwmWriteDuty(Pin pin, uint16_t duty_0_to_1023) {
 
 /* --- Servo: configurable angle range + pulse-width calibration ---- */
 
-/** Servo calibration and last commanded angle in degrees. */
+/** Servo calibration and last commanded angle in degrees after a successful servoWrite(). */
 typedef struct {
     Pin pin;
     int16_t min_angle, max_angle, angle;
@@ -444,7 +444,7 @@ static inline bool servoWrite(Servo *servo, int16_t angle) {
 }
 
 /**
- * @brief Start a 50 Hz servo output and command the minimum angle.
+ * @brief Configure a 50 Hz servo output with zero pulse width.
  * @param[out] servo Servo state to initialize.
  * @param pin PWM output pin supported by pwmBegin().
  * @param min_angle Lower angle endpoint in degrees.
@@ -452,6 +452,7 @@ static inline bool servoWrite(Servo *servo, int16_t angle) {
  * @param min_us Calibrated pulse width in microseconds at `min_angle`.
  * @param max_us Calibrated pulse width in microseconds at `max_angle`, greater than `min_us`.
  * @return False if calibration arguments are invalid or PWM is unavailable.
+ * @note Call servoWrite() to command the first angle before reading `servo->angle`.
  */
 static inline bool servoAttach(Servo *servo, Pin pin,
                                int16_t min_angle, int16_t max_angle,
@@ -463,7 +464,7 @@ static inline bool servoAttach(Servo *servo, Pin pin,
     servo->max_angle = max_angle;
     servo->min_us = min_us;
     servo->max_us = max_us;
-    return servoWrite(servo, min_angle);
+    return true;
 }
 
 /* --- ADC: analog channels are configured in groups by ADCON1 ----- */
