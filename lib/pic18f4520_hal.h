@@ -83,6 +83,10 @@ typedef enum { LOW = 0, HIGH = 1 } Level;
 static inline bool halValidPin(Pin pin) { return (unsigned)pin <= (unsigned)PIN_RE2; }
 static inline uint8_t halPinMask(Pin pin) { return (uint8_t)(1U << ((unsigned)pin & 7U)); }
 
+static uint32_t halElapsedMs;
+static uint16_t halMillisLastTick;
+static uint16_t halMillisRemainderUs;
+
 /**
  * @brief Initialize the HAL and start Timer1 as its time base.
  *
@@ -102,6 +106,9 @@ static inline void halBegin(void) {
     T1CON = (uint8_t)(0x80U | (HAL_T1_PS << 4)); /* RD16; Fosc/4. */
     TMR1H = 0U;
     TMR1L = 0U; /* RD16: write high first, then low. */
+    halElapsedMs = 0UL;
+    halMillisLastTick = 0U;
+    halMillisRemainderUs = 0U;
     T1CONbits.TMR1ON = 1U;
 }
 
@@ -212,6 +219,28 @@ static inline uint16_t timerNow(void) {
 }
 
 /**
+ * @brief Return the elapsed milliseconds since halBegin(), modulo 2^32.
+ * @pre Keep Timer1 free-running and call from the same context as timerNow().
+ * @note Poll before Timer1 completes a full cycle (524.288 ms at 500 kHz).
+ *       delayMs() also keeps this clock updated while waiting.
+ */
+static inline uint32_t millis(void) {
+    uint16_t now = timerNow();
+    uint16_t elapsed = (uint16_t)(now - halMillisLastTick);
+    halMillisLastTick = now;
+
+    // shortcut: polling cannot count multiple Timer1 wraps; use an overflow interrupt if polling can stop for a full cycle.
+    uint32_t us = (uint32_t)elapsed * HAL_TICK_US + halMillisRemainderUs;
+    if (us >= 1000UL) {
+        uint32_t ms = us / 1000UL;
+        halElapsedMs += ms;
+        us -= ms * 1000UL;
+    }
+    halMillisRemainderUs = (uint16_t)us;
+    return halElapsedMs;
+}
+
+/**
  * @brief Convert one step of a millisecond interval into Timer1 counts.
  * @param ms Total interval in milliseconds.
  * @param steps Number of equal steps in the interval. Pass 1 for the whole interval.
@@ -231,11 +260,13 @@ static inline uint16_t timerTicks(uint16_t ms, uint16_t steps) {
  * @note This call blocks the current execution context. Use it outside an interrupt handler.
  */
 static inline void delayMs(uint16_t ms) {
+    (void)millis();
     while (ms) {
         uint16_t chunk = ms > 100U ? 100U : ms;
         uint16_t last = timerNow();
         uint16_t period = timerTicks(chunk, 1U);
         while ((uint16_t)(timerNow() - last) < period) { }
+        (void)millis();
         ms -= chunk;
     }
 }
@@ -735,7 +766,7 @@ static inline bool halTimer2AttachInterrupt(uint32_t cycles, bool high) {
  *
  * Each timer is configured independently. Reattaching a timer replaces its settings.
  * @warning Using `TIMER1` here replaces the free-running time base for timerNow(),
- *          delayMs(), and Button. `TIMER2` is shared with PWM and servo outputs.
+ *          millis(), delayMs(), and Button. `TIMER2` is shared with PWM and servos.
  * @see timerInterruptFired()
  */
 static inline bool timerAttachInterrupt(Timer timer, uint16_t period_ms,

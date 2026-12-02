@@ -451,6 +451,7 @@ esac
               <tr><th scope="row"><code>portbPullups(enabled)</code></th><td><code>true</code> 開啟 B 埠數位輸入的內部弱上拉，<code>false</code> 關閉。</td></tr>
               <tr><th scope="row"><code>buttonBegin(&amp;button, pin, active_high, debounce_ms)</code></th><td>初始化 <code>Button</code>。按下讀到高用 <code>true</code>，按下讀到低用 <code>false</code>。最後一個參數是消除接點彈跳所需的穩定時間，單位是毫秒。</td></tr>
               <tr><th scope="row"><code>buttonPressed(&amp;button)</code><br><code>buttonReleased(&amp;button)</code><br><code>buttonHeld(&amp;button)</code></th><td>前兩個各消耗一次按下或放開事件。<code>buttonHeld()</code> 回傳目前是否按住。呼叫任一查詢都會更新狀態，也可用 <code>buttonUpdate(&amp;button)</code> 單獨更新。<a href="#gpio">按鈕範例</a></td></tr>
+              <tr><th scope="row"><code>millis()</code></th><td>回傳自 <code>halBegin()</code> 起經過的整數毫秒。保留 Timer1，並在主迴圈持續呼叫。<a href="#timer1">讀取間隔與範例</a></td></tr>
               <tr><th scope="row"><code>timerNow()</code><br><code>timerTicks(ms, steps)</code><br><code>delayMs(ms)</code></th><td>讀 16 位元的 Timer1 計數、將 <code>ms / steps</code> 毫秒換算成計數格數、等待指定毫秒。換算超出 16 位元或 <code>steps</code> 為零時回傳 0。<a href="#timer1">Timer1 的回繞</a></td></tr>
               <tr><th scope="row"><code>analogChannel(pin)</code><br><code>analogBegin(highest_pin)</code></th><td>查腳位對應的類比通道，無對應時回傳 <code>-1</code>。<code>analogBegin()</code> 開啟 AN0 到指定腳位的通道，無對應時回傳 <code>false</code>。</td></tr>
               <tr><th scope="row"><code>analogRead(pin, &amp;raw)</code><br><code>analogMillivolts(raw, vref_mv)</code></th><td>等待轉換完成並寫入 0～1023 的讀值。腳位沒啟用或指標為空時回傳 <code>false</code>。用 <code>analogMillivolts()</code> 按提供的參考電壓換算成毫伏。</td></tr>
@@ -714,7 +715,7 @@ void main(void) {
             <thead><tr><th scope="col">計時器</th><th scope="col">中斷從哪來</th><th scope="col">可設定的最長週期（500 kHz / 8 MHz）</th><th scope="col">怎麼選</th></tr></thead>
             <tbody>
               <tr><th scope="row"><a href="#timer0">Timer0</a></th><td>計滿回到 0，由程式重載。</td><td>65535 / 8388 毫秒</td><td>一般週期中斷可先選它。四顆中可設定的週期最長。</td></tr>
-              <tr><th scope="row"><a href="#timer1">Timer1</a></th><td>計滿回到 0，由程式重載。</td><td>4194 / 262 毫秒</td><td>函式庫預設用它量時間。有用 <code>timerNow()</code>、<code>delayMs()</code> 或 <code>Button</code> 就保留它。</td></tr>
+              <tr><th scope="row"><a href="#timer1">Timer1</a></th><td>計滿回到 0，由程式重載。</td><td>4194 / 262 毫秒</td><td>函式庫預設用它量時間。有用 <code>millis()</code>、<code>timerNow()</code>、<code>delayMs()</code> 或 <code>Button</code> 就保留它。</td></tr>
               <tr><th scope="row"><a href="#timer2">Timer2</a></th><td>硬體自動重複計數，累積指定次數才中斷。</td><td>524 / 32 毫秒</td><td>適合短週期，下一輪可準時開始。有脈波寬度調變（PWM）或伺服輸出就保留它。</td></tr>
               <tr><th scope="row"><a href="#timer3">Timer3</a></th><td>計滿回到 0，由程式重載。</td><td>4194 / 262 毫秒</td><td>Timer0 已有用途時可選它。若用它做訊號捕捉或比較，要先確認是否共用計數。</td></tr>
             </tbody>
@@ -768,6 +769,17 @@ void main(void) {
 
         <h3 id="timer1" lang="en"><a class="heading-link" href="#timer1">Timer1</a></h3>
         <p>16 位元，前分頻可選 1、2、4、8，也可使用 Timer1 振盪器。<code>halBegin()</code> 會讓它持續計數，預設每格 8 微秒，每 524.288 毫秒自然回到 0。<code>timerNow()</code> 讀取目前的計數，<code>delayMs()</code> 和 <code>Button</code> 用兩次讀值相減算經過的時間。若把 Timer1 交給 <code>timerAttachInterrupt()</code>，函式庫可能改變分頻，且每次中斷都會重載計數，原本的算式就會失準。</p>
+        <p>用 <code>millis()</code> 可直接比較毫秒。它把每次讀取之間的計數差累加起來，所以可量超過一輪的時間。從 <code>halBegin()</code> 到首次讀取，以及之後每兩次讀取之間，都必須少於一輪。預設時脈下一輪約 524 毫秒。每隔 250 毫秒讀取一次，適用於所有支援的時脈。<code>delayMs()</code> 等待時也會更新毫秒計數。</p>
+        <pre><code class="language-c">uint32_t last = millis();
+
+while(1) {
+    uint32_t now = millis();
+    if (now - last &gt;= 800UL) {
+        last += 800UL;
+        digitalToggle(PIN_RD0);
+    }
+}</code></pre>
+        <p>先呼叫 <code>halBegin()</code> 並將 <code>RD0</code> 設為輸出。範例每 800 毫秒切換一次燈號。用 <code>uint32_t</code> 相減，即使 <code>millis()</code> 約 49.7 天後回繞，仍可判斷這段間隔。</p>
 
         <h3 id="timer2" lang="en"><a class="heading-link" href="#timer2">Timer2</a></h3>
         <p>8 位元，只用內部時脈。前分頻可選 1、4、16。硬體從 0 數到週期暫存器 <code>PR2</code>，每 <code>PR2 + 1</code> 格比對一次並開始下一輪。後分頻（postscaler）決定累積幾次比對才觸發中斷，可選 1～16。若每 2 毫秒比對一次、後分頻設為 10，就每 20 毫秒中斷一次，脈波輸出週期仍是 2 毫秒。</p>
