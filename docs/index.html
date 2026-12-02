@@ -139,7 +139,7 @@ void main(void) {
     halBegin();
     pinMode(PIN_RD0, OUTPUT);
 
-    while (1) {
+    while(1) {
         digitalToggle(PIN_RD0);
         delayMs(500);
     }
@@ -241,7 +241,15 @@ power="$$TARGET_POWER"
 valid_power() { [[ -z "$$1" || "$$1" =~ ^-W([0-9]+(\.[0-9]+)?)?$$ ]]; }
 valid_power "$$power" || fail 'Set TARGET_POWER to a voltage option such as -W5.0, or leave it empty for external power.'
 
-listener() { lsof -wanPt -iTCP:"$$port" -sTCP:LISTEN || :; }
+listener() {
+    local result status=0
+    result=$$(lsof -anPt -iTCP:"$$port" -sTCP:LISTEN 2&gt;&amp;1) || status=$$?
+    if (( status == 0 )); then
+        printf '%s\n' "$$result"
+    elif (( status != 1 )) || [[ -n "$$result" ]]; then
+        fail "Could not inspect Boost port $$port: $$result"
+    fi
+}
 
 is_boost() {
     [[ "$$1" =~ ^[0-9]+$$ &amp;&amp; -e "$$marker" ]] &amp;&amp;
@@ -273,8 +281,14 @@ disconnect_session() {
 }
 
 connect_session() {
-    [[ -z "$$(listener)" &amp;&amp; ! -e "$$marker" ]] ||
-        { fail "Boost port $$port is in use or has stale state. Choose another BOOST_PORT."; return 1; }
+    local port_pid
+    port_pid=$$(listener) || return 1
+    [[ -z "$$port_pid" ]] ||
+        { fail "Boost port $$port is already in use. Stop the listener or choose another BOOST_PORT."; return 1; }
+    if [[ -e "$$marker" || -e "$$state" ]]; then
+        rm -f -- "$$marker" "$$state" || return 1
+        printf 'Removed stale Boost state on port %s.\n' "$$port"
+    fi
     if ! boost -P$(DEVICE) -TPPK3 $${power:+"$$power"} -OK -OL; then
         local failed_pid=$$(listener)
         if is_boost "$$failed_pid"; then disconnect_session "$$failed_pid" || :; fi
@@ -368,7 +382,7 @@ esac
           <li><code>make</code> 編譯成 <code>out/main.hex</code>。</li>
           <li><code>make clean</code> 清除這份 Makefile 的編譯產物。</li>
           <li><code>make flash</code> 選擇 <code>.hex</code> 後單次燒錄。有 Boost 工作階段時，可沿用、斷線重連或取消。可用 <code>HEX=out/main.hex</code> 指定檔案。</li>
-          <li><code>make connect</code> 啟動 IPECMDBoost。這是 Microchip 的背景燒錄程序，後續燒錄可重用已啟動的程序，並沿用這次的供電設定。<a href="#target-power">目標板供電</a></li>
+          <li><code>make connect</code> 啟動 IPECMDBoost。這是 Microchip 的背景燒錄程序，後續燒錄可重用已啟動的程序，並沿用這次的供電設定。預設使用 2012。若該埠沒有程序監聽，會清掉上次留下的連線紀錄再啟動。<a href="#target-power">目標板供電</a></li>
           <li><code>make disconnect</code> 確認後關閉 Boost 工作階段。若由 PICkit 3 供電，板子可能失電。</li>
           <li><code>make monitor</code> 選擇序列埠並開啟 <code>screen</code>，可用 <code>PORT</code> 和 <code>BAUD</code> 指定裝置與鮑率。<a href="#macos-screen">screen 的操作方式</a></li>
         </ul>
@@ -415,7 +429,7 @@ esac
           </table>
         </div>
         <h4 id="target-power" lang="en"><a class="heading-link" href="#target-power">Target Power</a></h4>
-        <p>目標板的 <code>VDD</code> 一次只接一個供電來源。即使兩個電源都標示 5 V，實際電壓也可能略有差異，電流可能從電壓較高的一端流回另一端，造成供電不穩、過熱或損壞。<a href="https://www.ti.com/lit/an/slvae57b/slvae57b.pdf">Texas Instruments 的電源隔離說明</a></p>
+        <p>目標板的 <code>VDD</code> 一次只接一個供電來源。即使兩個電源都標示 5 V，實際電壓也可能略有差異，電流可能從電壓較高的一端流回另一端，造成供電不穩、過熱或損壞。</p>
         <ul>
           <li><strong>PICkit 3 供電。</strong>使用 <code>make flash</code> 的預設設定，拔掉板子的外部電源。USB 轉序列埠轉接器接收發和地，供電腳留空。PICkit 3 的供電上限是 30 mA，伺服馬達使用獨立電源並共地。<a href="https://ww1.microchip.com/downloads/en/DeviceDoc/52116A.pdf#page=22">PICkit 3 使用手冊 §2.5.4</a></li>
           <li><strong>目標板自行供電。</strong>用 <code>make flash TARGET_POWER=</code> 關閉 PICkit 3 的供電。保留 PICkit 3 的 <code>VDD</code> 和 <code>VSS</code> 接線，讓它感測目標板電壓。<a href="https://ww1.microchip.com/downloads/en/DeviceDoc/52116A.pdf#page=22">PICkit 3 使用手冊 §2.5.3</a></li>
@@ -442,8 +456,8 @@ esac
               <tr><th scope="row"><code>analogRead(pin, &amp;raw)</code><br><code>analogMillivolts(raw, vref_mv)</code></th><td>等待轉換完成並寫入 0～1023 的讀值。腳位沒啟用或指標為空時回傳 <code>false</code>。用 <code>analogMillivolts()</code> 按提供的參考電壓換算成毫伏。</td></tr>
               <tr><th scope="row"><code>pwmBegin(pin, frequency_hz)</code></th><td>啟用 <code>PIN_RC2</code> 或 <code>PIN_RC1</code> 的脈波輸出。頻率無法設定、會改變另一個已啟用輸出的週期，或 Timer2 中斷已啟用時回傳 <code>false</code>。</td></tr>
               <tr><th scope="row"><code>pwmWriteDuty(pin, duty_0_to_1023)</code><br><code>pwmWriteMicros(pin, high_us)</code></th><td>以 0～1023 的比例值或以微秒設定脈波高電平時間。兩者都要先啟用輸出。比例值超出範圍時回傳 <code>false</code>，時間值超出硬體範圍時會截到可寫上限。</td></tr>
-              <tr><th scope="row"><code>servoAttach(&amp;servo, pin, min_angle, max_angle, min_us, max_us)</code><br><code>servoWrite(&amp;servo, angle)</code></th><td>設定 <code>Servo</code> 的角度與實測脈寬範圍，以 50 Hz 啟動並移到最小角度。更新時，角度會限制在設定範圍。兩者都應檢查回傳值。<a href="#analog">脈寬與校正</a></td></tr>
-              <tr><th scope="row"><code>uartBegin(baud)</code><br><code>uartWrite(byte)</code><br><code>uartPrint(text)</code><br><code>uartRead(&amp;byte)</code></th><td>設定速率、送單一位元組、送字串、嘗試讀一個位元組。<code>uartBegin()</code> 及 <code>uartRead()</code> 需要檢查回傳值。XC8 的 <code>printf()</code> 經由 <code>putch()</code> 將字元送到序列埠。<a href="#uart">序列通訊範例</a></td></tr>
+              <tr><th scope="row"><code>servoAttach(&amp;servo, pin, min_angle, max_angle, min_us, max_us)</code><br><code>servoWrite(&amp;servo, angle)</code></th><td>以約 20 毫秒的間隔送出控制脈波，初始目標為 <code>min_angle</code>。<code>servoWrite()</code> 將目標角度限制在設定範圍，再換算成脈寬。校正範圍無效或無法啟用脈波輸出時，<code>servoAttach()</code> 回傳 <code>false</code>。<a href="#pwm">脈寬與校正</a></td></tr>
+              <tr><th scope="row"><code>uartBegin(baud)</code><br><code>uartWrite(byte)</code><br><code>uartPrint(text)</code><br><code>uartRead(&amp;byte)</code></th><td>設定速率、送單一位元組、送字串、嘗試讀一個位元組。速率無法設定時，<code>uartBegin()</code> 回傳 <code>false</code>。<code>uartRead()</code> 有讀到資料才回傳 <code>true</code>。XC8 的 <code>printf()</code> 經由 <code>putch()</code> 將字元送到序列埠。<a href="#uart">序列通訊範例</a></td></tr>
               <tr><th scope="row"><code>pinAttachInterrupt(pin, edge, priority)</code><br><code>pinInterruptFired(pin)</code></th><td>設定 <code>RB0</code>、<code>RB1</code>、<code>RB2</code> 的外部中斷。<code>RB0</code> 固定為高優先權。<code>edge</code> 為 <code>FALLING</code> 或 <code>RISING</code>。<code>pinInterruptFired()</code> 檢查並清除該腳位的旗標。</td></tr>
               <tr><th scope="row"><code>uartAttachInterrupt(priority)</code></th><td>啟用接收中斷。先呼叫成功的 <code>uartBegin()</code>，在對應的中斷函式呼叫 <code>uartRead()</code>。</td></tr>
               <tr><th scope="row"><code>timerAttachInterrupt(timer, period_ms, priority)</code><br><code>timerInterruptFired(timer)</code></th><td>用 <code>TIMER0</code>～<code>TIMER3</code> 指定計時器。週期單位是毫秒。無法設定或遇到 Timer2 資源衝突時回傳 <code>false</code>。中斷函式傳入同一個計時器，檢查並清除該來源的旗標。</td></tr>
@@ -463,7 +477,7 @@ pinMode(PIN_RD0, OUTPUT);
 portbPullups(true);
 buttonBegin(&amp;button, PIN_RB0, false, 20);
 
-while (1) {
+while(1) {
     if (buttonPressed(&amp;button)) {
         digitalToggle(PIN_RD0);
     }
@@ -476,38 +490,48 @@ while (1) {
         <h3 id="adc" lang="en"><a class="heading-link" href="#adc">Reading a Voltage</a></h3>
         <p>ADC 用 10 位元表示輸入電壓，範圍是 0～1023。此 HAL 用 <code>VSS</code> 與 <code>VDD</code> 當作參考。<code>analogBegin(PIN_RA1)</code> 會把 <code>RA0/AN0</code> 和 <code>RA1/AN1</code> 一起切成類比模式。這顆晶片透過 <code>ADCON1</code> 成組設定通道，接線前要檢查組內還有哪些腳位正在作數位輸入或輸出。</p>
         <pre><code class="language-c">uint16_t raw;
-uint16_t millivolts;
-
-if (analogBegin(PIN_RA1) &amp;&amp; analogRead(PIN_RA1, &amp;raw)) {
-    millivolts = analogMillivolts(raw, 5000);
-}</code></pre>
+analogBegin(PIN_RA1);
+analogRead(PIN_RA1, &amp;raw);
+uint16_t millivolts = analogMillivolts(raw, 5000);</code></pre>
         <p>上例假設參考電壓為 5,000 毫伏。要換算板子的實際電壓，填實測的 <code>VDD</code>。</p>
         <h3 id="pwm" lang="en"><a class="heading-link" href="#pwm">Generating a Periodic Waveform</a></h3>
         <p>PWM 用固定週期重複輸出高低電平。高電平時間佔週期的比例稱為工作週期。晶片用捕捉、比較與脈波寬度調變模組（Capture/Compare/PWM，CCP）輸出，<code>RC2</code> 是 <code>CCP1</code>，<code>pic18f4520_config.h</code> 將 <code>CCP2</code> 設在 <code>RC1</code>。兩個通道可各自調整高電平時間，但共用 Timer2 的週期。</p>
-        <pre><code class="language-c">if (pwmBegin(PIN_RC2, 1000)) {
-    pwmWriteDuty(PIN_RC2, 512);
-}</code></pre>
-        <p>上例要求 1 kHz、約一半時間輸出高電平。伺服馬達通常依高電平持續時間決定位置。以下數值只是示例，請按馬達規格和實測結果設定兩端脈寬，再把訊號腳和馬達電源依規格接妥，並與晶片共地。</p>
+        <pre><code class="language-c">pwmBegin(PIN_RC2, 1000);
+pwmWriteDuty(PIN_RC2, 512);</code></pre>
+        <p>上例要求 1 kHz、約一半時間輸出高電平。類比伺服馬達常用 50 Hz 的控制訊號，也就是每 20 毫秒送出一個脈波。脈波的高電平持續時間決定目標角度。</p>
+        <p><strong>Tower Pro SG90</strong></p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Tower Pro SG90 規格">
+          <table lang="en">
+            <thead><tr><th scope="col">Specification</th><th scope="col">Value</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Modulation</th><td>Analog</td></tr>
+              <tr><th scope="row">Operating voltage</th><td>4.8 V</td></tr>
+              <tr><th scope="row">Speed</th><td>0.12 s per 60° at 4.8 V</td></tr>
+              <tr><th scope="row">Motor type</th><td>3-pole</td></tr>
+              <tr><th scope="row">Gear type</th><td>Plastic</td></tr>
+              <tr><th scope="row">Rotation / support</th><td>Bushing</td></tr>
+              <tr><th scope="row">Pulse width</th><td>500 µs (−90°), 1,450 µs (0°), 2,400 µs (+90°)</td></tr>
+              <tr><th scope="row">Connector type</th><td>JR</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>函式庫在兩端脈寬之間等比例換算。各顆馬達的行程可能不同，使用前請核對型號與脈寬範圍。馬達用獨立電源供應，並與晶片共地。</p>
         <pre><code class="language-c">Servo servo;
 
-if (servoAttach(&amp;servo, PIN_RC2, 0, 180, 1000, 2000)) {
-    servoWrite(&amp;servo, 90);
-}</code></pre>
-        <p>若專案一定要用 50 Hz，可在編譯時用 <code>HAL_SERVO_50HZ_SUPPORTED</code> 檢查目前設定。預設 500 kHz 可用。伺服馬達啟用後，其他 HAL 脈波輸出也要與它共用 Timer2 週期。</p>
+servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
+servoWrite(&amp;servo, 0);</code></pre>
+        <p><code>servoAttach()</code> 固定要求 50 Hz。若修改晶片時脈，可用 <code>HAL_SERVO_50HZ_SUPPORTED</code> 檢查是否支援。預設 500 kHz 可用。伺服馬達啟用後，其他 HAL 脈波輸出也要與它共用 Timer2 週期。</p>
       </section>
 
       <section>
         <h2 id="uart" lang="en"><a class="heading-link" href="#uart">UART</a></h2>
         <p>收發雙方各自用本地時脈，約定每一位的時間後，依序送出資料位元。這種通訊由通用非同步收發器（Universal Asynchronous Receiver/Transmitter，UART）處理。PIC18F4520 的硬體模組另支援同步模式，資料表稱為增強型通用同步與非同步收發器（Enhanced Universal Synchronous Asynchronous Receiver Transmitter，EUSART）。</p>
         <p>接好 <code>RC6/TX</code> 與 <code>RC7/RX</code> 後，在序列終端機設定 <strong>9600、8N1</strong>。每秒 9600 個符號，此處每個符號表示一位元。每筆資料有 8 個資料位元、無同位檢查、1 個停止位元。關閉本機回顯後，畫面上的字元就是晶片實際送回的資料。<a href="#macos-screen">在 macOS 用 screen 連線</a></p>
-        <pre><code class="language-c">uint8_t byte;
-
-if (!uartBegin(9600)) {
-    for (;;) { }
-}
-
+        <pre><code class="language-c">uartBegin(9600);
 uartPrint("ready\r\n");
-while (1) {
+
+while(1) {
+    uint8_t byte;
     if (uartRead(&amp;byte)) {
         uartWrite(byte);
     }
@@ -518,7 +542,7 @@ while (1) {
         <h3 id="uart-printf" lang="en"><a class="heading-link" href="#uart-printf">Formatted Output with printf</a></h3>
         <p>MPLAB XC8 的 <code>printf()</code> 先把數值依格式轉成文字，再對每個字元呼叫 <code>putch()</code>。<code>pic18f4520_hal.h</code> 已提供下面的定義，將字元交給 <code>uartWrite()</code> 送出。每個韌體只保留一份 <code>putch()</code> 定義。<a href="https://ww1.microchip.com/downloads/en/Appnotes/Getting-Started-with-UART-Using-EUSART-on-PIC18-90003282A.pdf#page=13">Microchip TB3282 第 3.3.4 節</a></p>
         <pre><code class="language-c">void putch(char c) { uartWrite((uint8_t)c); }</code></pre>
-        <p>接 <code>RC6/TX</code> 到轉接器的 <code>RX</code> 並共地。先開啟設為 <strong>9600、8N1</strong> 的序列終端機，再重設晶片。以下程式在 UART 初始化成功後印出一行。</p>
+        <p>接 <code>RC6/TX</code> 到轉接器的 <code>RX</code> 並共地。先開啟設為 <strong>9600、8N1</strong> 的序列終端機，再重設晶片。程式執行一次 <code>printf()</code>。</p>
         <pre><code class="language-c">#include "../../lib/pic18f4520_config.h"
 #include "../../lib/pic18f4520_hal.h"
 #include &lt;stdio.h&gt;
@@ -526,12 +550,11 @@ while (1) {
 void main(void) {
     halBegin();
 
-    if (uartBegin(9600)) {
-        unsigned value = 42;
-        printf("value=%u, hex=0x%04X\r\n", value, value);
-    }
+    uartBegin(9600);
+    unsigned value = 42;
+    printf("value=%u, hex=0x%04X\r\n", value, value);
 
-    for (;;) { NOP(); }
+    while(1) { }
 }</code></pre>
         <p>終端機會顯示 <code>value=42, hex=0x002A</code>。<code>%u</code> 印出無號十進位，<code>%04X</code> 印出大寫十六進位，少於四位時在左邊補零。要清除或重寫一行，見 <a href="#terminal-output" lang="en">Terminal Output</a>。</p>
 
@@ -544,17 +567,16 @@ void main(void) {
 void main(void) {
     halBegin();
 
-    if (uartBegin(9600)) {
-        int value;
-        uartPrint("Enter an integer: ");
-        if (scanf("%d", &amp;value) == 1) {
-            printf("\r\nvalue=%d\r\n", value);
-        } else {
-            uartPrint("\r\nInvalid input\r\n");
-        }
+    uartBegin(9600);
+    int value;
+    uartPrint("Enter an integer: ");
+    if (scanf("%d", &amp;value) == 1) {
+        printf("\r\nvalue=%d\r\n", value);
+    } else {
+        uartPrint("\r\nInvalid input\r\n");
     }
 
-    for (;;) { NOP(); }
+    while(1) { }
 }</code></pre>
         <p>在 <code>screen</code> 輸入 <code>42</code>，按 <kbd>Enter</kbd> 後會看到 <code>value=42</code>。數字後的 <code>\r</code> 就足以結束這次轉換。<code>scanf()</code> 回傳成功讀入的項目數，這裡應為 <code>1</code>。按鍵回顯和退格編輯由終端機或應用程式處理。</p>
       </section>
@@ -660,13 +682,11 @@ void main(void) {
     uartBegin(9600);
     uartPrint("ready\r\n");
 
-    if (!timerAttachInterrupt(BLINK_TIMER, 500, PRIORITY_LOW)) {
-        uartPrint("Blink timer setup failed\r\n");
-    }
+    timerAttachInterrupt(BLINK_TIMER, 500, PRIORITY_LOW);
     pinAttachInterrupt(BUTTON_PIN, FALLING, PRIORITY_HIGH);
     uartAttachInterrupt(PRIORITY_LOW);
 
-    while (1) {
+    while(1) {
         if (pressed) {
             delayMs(20);
             pressed = false;
@@ -683,7 +703,6 @@ void main(void) {
     }
 }</code></pre>
         </details>
-        <p>若閃燈計時器設定失敗，序列埠會顯示 <code>Blink timer setup failed</code>，按鈕與回傳字元仍可使用。<a href="#wiring">腳位與接線</a></p>
         <p>這個範例的接收端只留一格給主迴圈。逐字鍵入適合觀察結果。連續貼上文字時，新字元可能在舊字元送出前覆蓋它。若要收整行命令，固定由一處讀取硬體接收暫存器，並用能排隊存放多個位元組的緩衝區傳給主迴圈。</p>
       </section>
 
@@ -733,16 +752,14 @@ void main(void) {
     pinMode(PIN_RA1, OUTPUT);
     digitalWrite(PIN_RA1, LOW);
 
-    if (!timerAttachInterrupt(BLINK_TIMER, 500, PRIORITY_LOW)) {
-        digitalWrite(PIN_RA1, HIGH);
-    }
+    timerAttachInterrupt(BLINK_TIMER, 500, PRIORITY_LOW);
 
-    for (;;) { NOP(); }
+    while(1) { }
 }</code></pre>
         <ul>
           <li>第二個參數改成 <code>250</code>，燈每約 250 毫秒切換一次，亮到下次亮約 500 毫秒。</li>
           <li>若選 <code>PRIORITY_HIGH</code>，也將中斷函式改成 <code>__interrupt(high_priority)</code>。優先權決定由哪個函式處理，以及能否打斷低優先權的處理。</li>
-          <li><code>timerAttachInterrupt()</code> 成功回傳 <code>true</code>，前面的 <code>!</code> 讓分支只在失敗時執行。間隔為 0、超出上限、計時器或優先權無效，或 Timer2 已用於脈波輸出，都會回傳 <code>false</code>。這個範例用燈恆亮表示失敗。</li>
+          <li>更換計時器或週期時，先查上表的週期上限。若 Timer2 已用於脈波輸出，選另一顆計時器。</li>
         </ul>
         <p>需要兩組間隔時，可讓一顆每 10 毫秒中斷，數 10 次做 100 毫秒的工作，數 50 次做 500 毫秒的工作。要各自使用硬體計數時，可分別設定 Timer0 為 500 毫秒、Timer3 為 250 毫秒。在對應優先權的中斷函式中分別呼叫 <code>timerInterruptFired(TIMER0)</code> 與 <code>timerInterruptFired(TIMER3)</code>。同一顆重新設定會取代先前的設定。</p>
 
@@ -796,7 +813,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
 
-    for (;;) {
+    while(1) {
         if (buttonPressed(&amp;button)) {
             value = (value + 1U) &amp; 7U;
             digitalWriteBits(leds, 3, value);
@@ -826,7 +843,7 @@ void main(void) {
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
 
-    for (;;) {
+    while(1) {
         if (buttonPressed(&amp;button)) {
             if (running) up = !up;
             else {
@@ -866,7 +883,7 @@ void main(void) {
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     uint16_t last = timerNow();
 
-    for (;;) {
+    while(1) {
         if (buttonPressed(&amp;button)) {
             state = (state + 1U) % 3U;
             step = 0;
@@ -910,7 +927,7 @@ void main(void) {
     buttonBegin(&amp;button, PIN_RB0, false, 20);
     uint16_t last = timerNow();
 
-    for (;;) {
+    while(1) {
         if (buttonPressed(&amp;button)) up = !up;
         if ((uint16_t)(timerNow() - last) &gt;= interval) {
             last += interval;
@@ -944,11 +961,9 @@ void main(void) {
     digitalWriteBits(leds, 4, value);
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!timerAttachInterrupt(TIMER2, 10, PRIORITY_LOW)) {
-        for (;;) { NOP(); }
-    }
+    timerAttachInterrupt(TIMER2, 10, PRIORITY_LOW);
 
-    for (;;) {
+    while(1) {
         if (buttonPressed(&amp;button)) {
             paused = !paused;
             paused_intervals = 0;
@@ -999,12 +1014,10 @@ void main(void) {
     digitalWriteBits(leds, 4, 0);
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!timerAttachInterrupt(TIMER2, 25, PRIORITY_LOW) ||
-        !pinAttachInterrupt(PIN_RB0, FALLING, PRIORITY_HIGH)) {
-        for (;;) { NOP(); }
-    }
+    timerAttachInterrupt(TIMER2, 25, PRIORITY_LOW);
+    pinAttachInterrupt(PIN_RB0, FALLING, PRIORITY_HIGH);
 
-    for (;;) {
+    while(1) {
         uint8_t now = ticks;
         if (buttonPressed(&amp;button)) {
             held = true;
@@ -1068,11 +1081,9 @@ void main(void) {
     halBegin();
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400)) {
-        for (;;) { NOP(); }
-    }
+    servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
 
-    for (;;) {
+    while(1) {
         if (buttonReleased(&amp;button)) {
             int16_t angle = servo.angle + step;
             if (angle == servo.min_angle || angle == servo.max_angle) step = -step;
@@ -1098,12 +1109,10 @@ void main(void) {
     halBegin();
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400)) {
-        for (;;) { NOP(); }
-    }
+    servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
     uint16_t last = timerNow();
 
-    for (;;) {
+    while(1) {
         if (buttonReleased(&amp;button)) {
             running = !running;
             last = timerNow();
@@ -1137,12 +1146,10 @@ void main(void) {
     halBegin();
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400)) {
-        for (;;) { NOP(); }
-    }
+    servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
     uint16_t last = timerNow();
 
-    for (;;) {
+    while(1) {
         if (buttonReleased(&amp;button)) {
             speed = (speed + 1U) % 3U;
             interval = timerTicks(cycles_ms[speed], 60);
@@ -1179,12 +1186,11 @@ void main(void) {
     for (uint8_t i = 0; i &lt; 4; ++i) pinMode(leds[i], OUTPUT);
     digitalWriteBits(leds, 4, 0);
 
-    for (;;) {
+    while(1) {
         uint16_t raw;
-        if (analogRead(POT_PIN, &amp;raw)) {
-            uint8_t index = (uint32_t)raw * sizeof(digits) / 1024U;
-            digitalWriteBits(leds, 4, digits[index]);
-        }
+        analogRead(POT_PIN, &amp;raw);
+        uint8_t index = (uint32_t)raw * sizeof(digits) / 1024U;
+        digitalWriteBits(leds, 4, digits[index]);
     }
 }</code></pre>
         </details>
@@ -1208,9 +1214,9 @@ void main(void) {
     for (uint8_t i = 0; i &lt; 4; ++i) pinMode(leds[i], OUTPUT);
     digitalWriteBits(leds, 4, 0);
 
-    for (;;) {
+    while(1) {
         uint16_t raw;
-        if (!analogRead(POT_PIN, &amp;raw)) continue;
+        analogRead(POT_PIN, &amp;raw);
 
         if (raw &gt; reference + 8U || raw + 8U &lt; reference) {
             down = raw &lt; reference;
@@ -1240,13 +1246,11 @@ void main(void) {
     for (uint8_t i = 0; i &lt; 3; ++i) pinMode(leds[i], OUTPUT);
     portbPullups(true);
     buttonBegin(&amp;button, PIN_RB0, false, 20);
-    if (!servoAttach(&amp;servo, PIN_RC2, 0, 180, 500, 2400)) {
-        for (;;) { NOP(); }
-    }
+    servoAttach(&amp;servo, PIN_RC2, 0, 180, 500, 2400);
 
-    for (;;) {
+    while(1) {
         uint16_t raw;
-        if (!analogRead(PIN_RA0, &amp;raw)) continue;
+        analogRead(PIN_RA0, &amp;raw);
         uint8_t region = raw * 3U / 1024U;
         digitalWriteBits(leds, 3, 1U &lt;&lt; region);
         if (buttonPressed(&amp;button)) servoWrite(&amp;servo, region * 90U);
@@ -1279,11 +1283,10 @@ void main(void) {
     halBegin();
     for (uint8_t i = 0; i &lt; 4; ++i) pinMode(leds[i], OUTPUT);
     digitalWriteBits(leds, 4, value);
-    if (!uartBegin(9600) || !timerAttachInterrupt(TIMER2, 10, PRIORITY_LOW)) {
-        for (;;) { NOP(); }
-    }
+    uartBegin(9600);
+    timerAttachInterrupt(TIMER2, 10, PRIORITY_LOW);
 
-    for (;;) {
+    while(1) {
         uint8_t byte;
         if (uartRead(&amp;byte)) {
             if (byte == '\r' || byte == '\n') {
@@ -1354,11 +1357,9 @@ void main(void) {
     halBegin();
     for (uint8_t i = 0; i &lt; 4; ++i) pinMode(leds[i], OUTPUT);
     digitalWriteBits(leds, 4, 0);
-    if (!uartBegin(9600)) {
-        for (;;) { NOP(); }
-    }
+    uartBegin(9600);
 
-    for (;;) {
+    while(1) {
         uint8_t byte = (uint8_t)getchar();
         if (byte == '\n' &amp;&amp; skip_lf) {
             skip_lf = false;
@@ -1425,7 +1426,7 @@ static void readLine(char *line, uint8_t size) {
     uint8_t used = 0;
     bool overflow = false;
 
-    for (;;) {
+    while(1) {
         uint8_t key;
         if (!readKey(&amp;key)) continue;
         if (key == '\n') {
@@ -1445,15 +1446,14 @@ static void readLine(char *line, uint8_t size) {
 static int16_t readPotAngle(void) {
     int16_t shown = 91;
 
-    for (;;) {
+    while(1) {
         uint16_t raw;
-        if (analogRead(PIN_RA0, &amp;raw)) {
-            int16_t angle = (int16_t)(((uint32_t)raw * 180U + 511U) / 1023U) - 90;
-            if (angle != shown) {
-                if (shown != 91) uartPrint("\b\b\b\b");
-                printf("%4d", (int)angle);
-                shown = angle;
-            }
+        analogRead(PIN_RA0, &amp;raw);
+        int16_t angle = (int16_t)(((uint32_t)raw * 180U + 511U) / 1023U) - 90;
+        if (angle != shown) {
+            if (shown != 91) uartPrint("\b\b\b\b");
+            printf("%4d", (int)angle);
+            shown = angle;
         }
 
         uint8_t key;
@@ -1465,7 +1465,7 @@ static int16_t readPotAngle(void) {
 }
 
 static void moveTo(Servo *servo, uint8_t position, int16_t target) {
-    for (;;) {
+    while(1) {
         printf("Point %u/4 | Current: %d | Target: %d\r\n",
                (unsigned)position, (int)servo-&gt;angle, (int)target);
         int16_t remaining = target - servo-&gt;angle;
@@ -1483,12 +1483,12 @@ void main(void) {
     int16_t targets[4];
 
     halBegin();
-    if (!uartBegin(9600) || !analogBegin(PIN_RA0) ||
-        !servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400) || !servoWrite(&amp;servo, 0)) {
-        for (;;) { NOP(); }
-    }
+    uartBegin(9600);
+    analogBegin(PIN_RA0);
+    servoAttach(&amp;servo, PIN_RC2, -90, 90, 500, 2400);
+    servoWrite(&amp;servo, 0);
 
-    for (;;) {
+    while(1) {
         uartPrint("Select Mode (m1/m2)\r\n");
         readLine(line, sizeof(line));
         bool pot = !strcmp(line, "m1");
@@ -1499,7 +1499,7 @@ void main(void) {
             if (pot) {
                 targets[i] = readPotAngle();
             } else {
-                for (;;) {
+                while(1) {
                     char *end;
                     readLine(line, sizeof(line));
                     long angle = strtol(line, &amp;end, 10);

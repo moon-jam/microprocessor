@@ -1,5 +1,6 @@
 lab_description/
 .DS_Store
+/.clangd
 _build/
 out/
 cmake/

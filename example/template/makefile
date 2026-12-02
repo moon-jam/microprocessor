@@ -73,7 +73,15 @@ power="$$TARGET_POWER"
 valid_power() { [[ -z "$$1" || "$$1" =~ ^-W([0-9]+(\.[0-9]+)?)?$$ ]]; }
 valid_power "$$power" || fail 'Set TARGET_POWER to a voltage option such as -W5.0, or leave it empty for external power.'
 
-listener() { lsof -wanPt -iTCP:"$$port" -sTCP:LISTEN || :; }
+listener() {
+    local result status=0
+    result=$$(lsof -anPt -iTCP:"$$port" -sTCP:LISTEN 2>&1) || status=$$?
+    if (( status == 0 )); then
+        printf '%s\n' "$$result"
+    elif (( status != 1 )) || [[ -n "$$result" ]]; then
+        fail "Could not inspect Boost port $$port: $$result"
+    fi
+}
 
 is_boost() {
     [[ "$$1" =~ ^[0-9]+$$ && -e "$$marker" ]] &&
@@ -105,8 +113,14 @@ disconnect_session() {
 }
 
 connect_session() {
-    [[ -z "$$(listener)" && ! -e "$$marker" ]] ||
-        { fail "Boost port $$port is in use or has stale state. Choose another BOOST_PORT."; return 1; }
+    local port_pid
+    port_pid=$$(listener) || return 1
+    [[ -z "$$port_pid" ]] ||
+        { fail "Boost port $$port is already in use. Stop the listener or choose another BOOST_PORT."; return 1; }
+    if [[ -e "$$marker" || -e "$$state" ]]; then
+        rm -f -- "$$marker" "$$state" || return 1
+        printf 'Removed stale Boost state on port %s.\n' "$$port"
+    fi
     if ! boost -P$(DEVICE) -TPPK3 $${power:+"$$power"} -OK -OL; then
         local failed_pid=$$(listener)
         if is_boost "$$failed_pid"; then disconnect_session "$$failed_pid" || :; fi
